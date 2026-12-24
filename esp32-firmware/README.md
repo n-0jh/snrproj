@@ -56,54 +56,131 @@ No LoRa module or external sensor is required for the current implementation.
 
 ## 2. Software Requirements
 
-Install:
+# ESP32 Rust Development Environment Setup (Windows)
 
-1. Rust and Cargo
-2. The ESP32 Xtensa Rust toolchain
-3. espflash
-4. Docker Desktop
-5. OpenC3 COSMOS
-6. VS Code (recommended)
+This guide explains how to configure a Windows development environment for building and flashing the RASCAL ESP32 firmware using Rust.
 
-The project was developed using:
+## Connect the ESP32 to Your Computer
 
-- ESP32 Rust toolchain
-- esp-hal 1.2.2
-- esp-radio 1.0.0-beta.1
-- esp-rtos 0.4.0
-- embassy-net 0.9.1
-- espflash 4.6.0
+Connect the ESP32 development board to your computer using a USB data cable.
 
-The project's Cargo.lock records its resolved Rust dependencies.
+Open PowerShell and run:
 
-### Verify the Toolchain
+```powershell
+Get-PnpDevice -Class Ports
+```
 
-Run:
+Look for an entry similar to:
+
+```text
+Silicon Labs CP210x USB to UART Bridge (COM3)
+```
+
+This confirms that Windows recognizes the ESP32's USB-to-serial interface.
+
+**Note:** The COM port may differ depending on your computer. Use the port shown on your system for subsequent commands.
+
+## Verify Rust and Cargo
+
+Check whether Rust and Cargo are installed:
+
+```powershell
+rustc --version
+cargo --version
+```
+
+If they are not installed, install Rust using [rustup](https://rustup.rs/).
+
+Next, check the available Rust toolchains:
 
 ```powershell
 rustup toolchain list
+```
+
+The standard Rust toolchain is not sufficient for compiling firmware for the original ESP32, which uses the Xtensa architecture.
+
+## Install espflash
+
+Install the ESP32 flashing utility:
+
+```powershell
+cargo install espflash --locked
+```
+
+Verify the installation:
+
+```powershell
 espflash --version
 ```
 
-The ESP32 toolchain should appear in the installed toolchains.
-
-### Linux notes
-
-- The Xtensa toolchain is installed with `espup`, which writes `~/export-esp.sh`. Run `source ~/export-esp.sh` in every new terminal before building, or add it to `~/.bashrc`.
-- Install espflash with `sudo apt install -y pkg-config libudev-dev` then `cargo install espflash --locked`.
-- Allow serial access with `sudo usermod -aG dialout $USER`, then log out and back in.
-
-### Identify the ESP32
-
-Connect the ESP32 through USB and identify its serial port.
-
-For example:
+Next, verify communication with the ESP32:
 
 ```powershell
 espflash board-info --port COM3
 ```
 
-This should display the chip type, revision, flash size, and other hardware information.
+Successful output should identify the ESP32 chip, flash size, processor features, and other hardware information.
+
+For our development board, the detected hardware was:
+
+- Chip: ESP32 (revision v3.1)
+- Flash: 4 MB
+- CPU: Dual-core, 240 MHz
+- Wireless: Wi-Fi and Bluetooth
+
+## Install the ESP32 Rust Toolchain
+
+Install the Espressif Rust toolchain installer:
+
+```powershell
+cargo +stable install espup --locked
+```
+
+Run the installer:
+
+```powershell
+espup install
+```
+
+This installs the necessary components for ESP32 Rust development, including the Xtensa Rust compiler and supporting tools.
+
+After installation, restart PowerShell
+
+
+## Verify the ESP32 Rust Compiler
+
+Navigate to the ESP32 firmware directory:
+
+```powershell
+cd .\esp32-firmware
+```
+
+Verify the active Rust compiler:
+
+```powershell
+rustc --version
+```
+
+Our successful installation returned:
+
+```text
+rustc 1.97.0-nightly (1.97.0.0)
+```
+
+Next, verify that the compiler supports the ESP32 target:
+
+```powershell
+rustc --print target-list | Select-String "xtensa-esp32-none-elf"
+```
+
+Expected output:
+
+```text
+xtensa-esp32-none-elf
+```
+
+The firmware directory contains a `rust-toolchain.toml` file that selects the `esp` toolchain automatically.
+
 
 ## 3. Repository Organization
 

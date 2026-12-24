@@ -144,7 +144,7 @@ module OpenC3
             end
 
                 OpenC3::Logger.info(
-                    "[RASCAL SECURITY] ESP32 authenticated: #{plaintext.unpack1('H*')}"
+                    "[RASCAL SECURITY] ESP32 authenticated(decrypted): #{plaintext.unpack1('H*')}"
                 )
             when 4
             # ADCS packet: 30 bytes, starting with PKT_ID=4.

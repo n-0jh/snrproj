@@ -1,9 +1,12 @@
-//! In-memory nonce counter (no file system needed).
+//! In-memory nonce counter used by the ESP32 firmware.
 //!
-//! Used by the ESP32. The satellite programs keep using the file-backed `NonceManager`.
-//! Nonce layout is identical: 4-byte source prefix + 8-byte big-endian counter.
+//! Generates nonces for encrypted telemetry and acknowledgments.
+//! Nonce layout: 4-byte source prefix + 8-byte big-endian counter.
+//! Counter state is not persisted across device restarts.
 
 use crate::SecureLinkError;
+use crate::command::NonceSource;
+
 
 pub struct NonceCounter {
     prefix: [u8; 4],
@@ -30,5 +33,13 @@ impl NonceCounter {
         nonce[..4].copy_from_slice(&self.prefix);
         nonce[4..].copy_from_slice(&counter.to_be_bytes());
         Ok(nonce)
+    }
+}
+
+
+
+impl NonceSource for NonceCounter {
+    fn next_nonce(&mut self) -> Result<[u8; 12], SecureLinkError> {
+        NonceCounter::next_nonce(self)
     }
 }

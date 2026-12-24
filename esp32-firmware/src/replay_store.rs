@@ -23,34 +23,32 @@
 
 #![forbid(unsafe_code)]
 
-use embedded_storage::nor_flash::NorFlash;
+use embedded_storage::nor_flash::NorFlash; //provides the interface for reading, writing, and erasing flash memory.
 use secure_link::ReplayWindow;
-use secure_link::command::{CommandError, ReplayStore};
+use secure_link::command::{CommandError, ReplayStore}; //ReplayStore defines how that state is loaded and saved.
 
 const SLOT: usize = 32;
 const MAGIC: u8 = 0xA7;
 const SECTORS: usize = 2;
 
 pub struct FlashReplayStore<F: NorFlash> {
-    flash: F,
-    base: u32,
+    flash: F, //flash holds the storage device
+    base: u32, // base holds the starting flash address.
 }
 
-struct Best {
+struct Best {   //Best remembers the newest valid replay record found during a scan.
     seq: u32,
     sector: usize,
     window: ReplayWindow,
 }
 
 struct Scan {
-    best: Option<Best>,
-    /// index of the last non-blank slot per sector (None = sector completely blank)
-    last_used: [Option<usize>; SECTORS],
-    /// a non-blank slot exists that is not a valid record
-    garbage: bool,
+    best: Option<Best>, //newest valid record, if one exists.
+    last_used: [Option<usize>; SECTORS], //last occupied slot in each sector.
+    garbage: bool,  //whether an invalid or partially written record was found.
 }
 
-fn checksum(b: &[u8]) -> u8 {
+fn checksum(b: &[u8]) -> u8 {  //The checksum helps detect corrupted or incomplete flash records.
     b.iter().fold(0, |a, x| a ^ x)
 }
 
@@ -74,24 +72,26 @@ impl<F: NorFlash> FlashReplayStore<F> {
         self.base + (sector * F::ERASE_SIZE + slot * SLOT) as u32
     }
 
-    fn scan(&mut self) -> Result<Scan, CommandError> {
+    fn scan(&mut self) -> Result<Scan, CommandError> //The purpose of this function is to search through both flash sectors and find the most recently saved valid replay window.
+    {
         let mut scan = Scan { best: None, last_used: [None; SECTORS], garbage: false };
         for sector in 0..SECTORS {
             for slot in 0..self.slots() {
                 let mut buf = [0u8; SLOT];
                 self.flash
-                    .read(self.addr(sector, slot), &mut buf)
+                    .read(self.addr(sector, slot), &mut buf) //Read the flash record
                     .map_err(|_| CommandError::Store)?;
                 if buf.iter().all(|b| *b == 0xFF) {
                     continue;
                 }
-                scan.last_used[sector] = Some(slot);
+                scan.last_used[sector] = Some(slot); //Remember the occupied slot
                 let valid = buf[0] == MAGIC && checksum(&buf[..22]) == buf[22];
-                match valid.then(|| ReplayWindow::from_bytes(&buf[5..22])) {
+                match valid.then(|| ReplayWindow::from_bytes(&buf[5..22])) // converted into replay window 
+                {
                     Some(Ok(window)) => {
                         let seq = u32::from_be_bytes([buf[1], buf[2], buf[3], buf[4]]);
                         if scan.best.as_ref().map_or(true, |b| seq > b.seq) {
-                            scan.best = Some(Best { seq, sector, window });
+                            scan.best = Some(Best { seq, sector, window }); //This is the exact line where the extracted information is transferred into the Best structure.
                         }
                     }
                     // torn / corrupt slot: ignore it (older valid records still count)
@@ -116,7 +116,7 @@ impl<F: NorFlash> ReplayStore for FlashReplayStore<F> {
     fn load(&mut self) -> Result<ReplayWindow, CommandError> {
         let scan = self.scan()?;
         match scan.best {
-            Some(b) => Ok(b.window),
+            Some(b) => Ok(b.window),// This extracts the ReplayWindow from the Best struct and returns it.
             // completely blank flash: first boot
             None if scan.last_used.iter().all(|l| l.is_none()) => Ok(ReplayWindow::new()),
             // data present but nothing valid: fail closed

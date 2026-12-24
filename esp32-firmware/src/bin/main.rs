@@ -1,17 +1,22 @@
+//Normally, a Rust program uses the standard library and starts with fn main().
+//no_std means it doesn't use Rust's normal operating-system-dependent standard library.
+//no_main means the normal Rust entry-point mechanism is replaced by an embedded runtime.
+//This is necessary because your ESP32 runs firmware directly on the microcontroller rather than running a normal Windows or Linux application.
+
 #![no_std]
 #![no_main]
 
-extern crate alloc;
+extern crate alloc; //This enables heap-allocated data structures, such as Vec, even without the standard library
 
-use embassy_executor::Spawner;
-use embassy_net::{
-    Runner, Stack, StackResources,
+//Embassy is an asynchronous framework for embedded Rust.
+use embassy_executor::Spawner; //starts asynchronous tasks.
+use embassy_net::{ //networking 
+    Runner, Stack, StackResources, 
     udp::{PacketMetadata, UdpSocket},
 };
-use embassy_time::{Duration, Timer};
+use embassy_time::{Duration, Timer}; 
 use esp_hal::time::Instant;
-#[path = "../cpu_usage.rs"]
-mod cpu_usage;
+#[path = "../cpu_usage.rs"] mod cpu_usage;
 
 use esp_hal::clock::CpuClock;
 use esp_hal::rng::Rng;
@@ -24,10 +29,10 @@ use esp_radio::wifi::{
 
 use log::{error, info};
 
-const SSID: &str = env!("SSID");
-const PASSWORD: &str = env!("PASSWORD");
-// NOTE FOR YOU GUYS: change on your device
-const GROUND_STATION_IP: [u8; 4] = [172, 20, 10, 2];
+const SSID: &str = env!("SSID"); // wifi or hotspot name 
+const PASSWORD: &str = env!("PASSWORD"); // wifi or hotspot name 
+// NOTE FOR YOU GUYS: CHANGE ON YOUR DEVICE
+const GROUND_STATION_IP: [u8; 4] = [172,20,10,2]; 
 const TELEMETRY_PORT: u16 = 6900;
 
 // C3 sends encrypted commands to this port (rascal_cmd_port in the plugin)
@@ -35,6 +40,7 @@ const COMMAND_PORT: u16 = 6901;
 
 // Flash offset for the replay state (2 x 4 KiB sectors). 0x9000 = default `nvs` partition,
 // which this firmware does not otherwise use.
+//identifies where replay records begin in flash memory
 const REPLAY_FLASH_BASE: u32 = 0x9000;
 
 // encrypted command decode + ACK builder
@@ -52,25 +58,26 @@ use downlink::TelemetryEncryptor;
 #[panic_handler]
 fn panic(panic_info: &core::panic::PanicInfo) -> ! {
     error!("{}", panic_info);
-    loop {}
+    loop {}  //The ESP32 remains in this loop instead of returning to normal execution.
 }
 
 esp_bootloader_esp_idf::esp_app_desc!();
 
 #[esp_rtos::main]
-async fn main(spawner: Spawner) -> ! {
+async fn main(spawner: Spawner) -> ! 
+{
     esp_println::logger::init_logger_from_env();
 
     // Initialize ESP32 hardware
     let config = esp_hal::Config::default().with_cpu_clock(CpuClock::max());
 
-    let peripherals = esp_hal::init(config);
+    let peripherals = esp_hal::init(config); //This initializes the ESP32 hardware abstraction layer and gives your program access to hardware peripherals.
 
     esp_alloc::heap_allocator!(
         #[esp_hal::ram(reclaimed)]
         size: 98768
-    );
-
+    ); //This configures a heap allocation region of 98,768 bytes, approximately 96.5 KiB in RAM
+    
     // Start asynchronous runtime
     let timg0 = TimerGroup::new(peripherals.TIMG0);
 
@@ -98,7 +105,7 @@ async fn main(spawner: Spawner) -> ! {
 
     info!("Wi-Fi initialized!");
 
-    // Configure DHCP
+    // Configure DHCP . DHCP stands for Dynamic Host Configuration Protocol. It allows the ESP32 to obtain network settings automatically, including an IP address, subnet configuration, and gateway information.
     let net_config = embassy_net::Config::dhcpv4(Default::default());
 
     // Generate a random network seed
@@ -111,6 +118,8 @@ async fn main(spawner: Spawner) -> ! {
 
     let resources = RESOURCES.init(StackResources::<5>::new());
 
+    //stack	    Used by application code to create sockets, inspect IP configuration, and communicate over the network
+    //runner	Drives the network stack, processing network activity and keeping it operational
     let (stack, runner) = embassy_net::new(wifi_interface, net_config, resources, seed);
 
     // Start Wi-Fi connection and network tasks
@@ -121,7 +130,8 @@ async fn main(spawner: Spawner) -> ! {
     // Wait until DHCP assigns an address
     stack.wait_config_up().await;
 
-    if let Some(config) = stack.config_v4() {
+    if let Some(config) = stack.config_v4() 
+    {
         info!("Wi-Fi connected!");
         info!("ESP32 IP address: {}", config.address);
     }
@@ -149,7 +159,7 @@ async fn main(spawner: Spawner) -> ! {
     // Bind ESP32 to a local UDP source port
     socket.bind(6902).expect("Failed to bind UDP socket");
 
-    let mut telemetry_crypto = TelemetryEncryptor::new(random_counter_start(&rng));
+    let mut telemetry_crypto = TelemetryEncryptor::new(random_counter_start(&rng)); //We have simply initialized the object responsible for encrypting telemetry.This initialization occurs once per firmware startup, not once per telemetry packet.
 
     info!("UDP telemetry socket initialized!");
     // Main application loop
