@@ -1,9 +1,10 @@
 //! Shared command handling: the one place that knows how a RASCAL command is
-//! authenticated, replay-checked and acknowledged. Used by the std uplink listener
-//! and by the no_std ESP32 firmware.
+//! authenticated, replay-checked and acknowledged. 
+//! Used by the no_std ESP32 firmware.
 //!
 //! Command on the wire: [version=1][direction=1] + nonce(12) + ciphertext + tag(16)
-//! plaintext = [CMD_ID][SEQ_NUM]; nonce = [0,0,0,4] + counter (u64 big-endian).
+//! plaintext = [CMD_ID][SEQ_NUM]; 
+// nonce = [0,0,0,4] + counter (u64 big-endian).
 //! Order of checks: authenticate -> length -> source prefix -> known command -> replay -> ACK.
 //! (Only authenticated, known commands consume replay counters.)
 
@@ -30,10 +31,8 @@ pub enum CommandError {
     BadLength,
     BadSourcePrefix,
     UnknownCommand(u8),
-    /// Duplicate or too-old counter.
-    Replay(u64),
-    /// Replay state could not be loaded/saved. The command is NOT executed (fail closed).
-    Store,
+    Replay(u64), // Duplicate or too-old counter.
+    Store, // Replay state could not be loaded/saved. The command is NOT executed (fail closed).
 }
 
 impl From<SecureLinkError> for CommandError {
@@ -42,16 +41,17 @@ impl From<SecureLinkError> for CommandError {
     }
 }
 
-/// Where the replay window lives (file on the satellite sim, flash on the ESP32).
-pub trait ReplayStore {
+/// Storage interface for replay protection.
+/// Implemented using ESP32 flash memory and RAM for testing.
+pub trait ReplayStore {  //It defines the functionality that a replay storage implementation must support.
     fn load(&mut self) -> Result<ReplayWindow, CommandError>;
     fn save(&mut self, window: &ReplayWindow) -> Result<(), CommandError>;
 
     /// Check `counter` and persist the new window *before* returning Ok(true).
-    /// Stores that need extra atomicity (file lock) override this.
     fn check_and_persist(&mut self, counter: u64) -> Result<bool, CommandError> {
-        let mut window = self.load()?;
-        if !window.check_and_update(counter) {
+        let mut window = self.load()?; //The variable window now contains the replay state reconstructed from flash memory.
+        if !window.check_and_update(counter)  //Checks the incoming nonce counter against the existing replay state.
+        {
             return Ok(false);
         }
         self.save(&window)?;
@@ -64,18 +64,6 @@ pub trait NonceSource {
     fn next_nonce(&mut self) -> Result<[u8; 12], SecureLinkError>;
 }
 
-impl NonceSource for crate::counter::NonceCounter {
-    fn next_nonce(&mut self) -> Result<[u8; 12], SecureLinkError> {
-        crate::counter::NonceCounter::next_nonce(self)
-    }
-}
-
-#[cfg(feature = "std")]
-impl NonceSource for crate::NonceManager {
-    fn next_nonce(&mut self) -> Result<[u8; 12], SecureLinkError> {
-        crate::NonceManager::next_nonce(self)
-    }
-}
 
 /// Result of a successful authentication (before the replay check).
 #[derive(Debug, PartialEq, Eq)]
@@ -88,7 +76,8 @@ pub struct AuthenticatedCommand {
 pub fn authenticate_command(
     packet: &[u8],
     command_key: &[u8; 32],
-) -> Result<AuthenticatedCommand, CommandError> {
+) -> Result<AuthenticatedCommand, CommandError>
+{
     let plaintext = decrypt_packet(packet, command_key, &COMMAND_HEADER)?;
     if plaintext.len() != 2 {
         return Err(CommandError::BadLength);
@@ -142,33 +131,6 @@ impl ReplayStore for MemoryReplayStore {
     }
 }
 
-/// File-backed store (satellite simulators): same lock + atomic-rename logic as before.
-#[cfg(feature = "std")]
-pub struct FileReplayStore {
-    pub state_path: std::path::PathBuf,
-    pub lock_path: std::path::PathBuf,
-}
-
-#[cfg(feature = "std")]
-impl FileReplayStore {
-    pub fn new(state: impl Into<std::path::PathBuf>, lock: impl Into<std::path::PathBuf>) -> Self {
-        Self { state_path: state.into(), lock_path: lock.into() }
-    }
-}
-
-#[cfg(feature = "std")]
-impl ReplayStore for FileReplayStore {
-    fn load(&mut self) -> Result<ReplayWindow, CommandError> {
-        ReplayWindow::load_from_file(&self.state_path).map_err(|_| CommandError::Store)
-    }
-    fn save(&mut self, w: &ReplayWindow) -> Result<(), CommandError> {
-        w.save_to_file(&self.state_path).map_err(|_| CommandError::Store)
-    }
-    fn check_and_persist(&mut self, counter: u64) -> Result<bool, CommandError> {
-        crate::check_and_persist_replay(&self.state_path, &self.lock_path, counter)
-            .map_err(|_| CommandError::Store)
-    }
-}
 
 #[cfg(all(test, feature = "std"))]
 mod tests {
@@ -241,19 +203,5 @@ mod tests {
         let mut s2 = MemoryReplayStore(ReplayWindow::from_bytes(&saved).unwrap());
         assert!(matches!(run(&cmd(1, 1, 50), &mut s2, &mut n), Err(CommandError::Replay(50))));
         assert!(run(&cmd(1, 2, 51), &mut s2, &mut n).is_ok());
-    }
-
-    #[test]
-    fn file_store_matches_memory_store() {
-        let dir = std::env::temp_dir().join(format!("sl_cmd_{}", std::process::id()));
-        std::fs::create_dir_all(&dir).unwrap();
-        let (sp, lp) = (dir.join("r.bin"), dir.join("r.lock"));
-        let _ = std::fs::remove_file(&sp);
-        crate::initialize_replay_state(&sp, &lp).unwrap();
-        let mut s = FileReplayStore::new(&sp, &lp);
-        let mut n = NonceCounter::with_start([0, 0, 0, 1], 0);
-        assert!(process_command(&cmd(1, 1, 3), &CK, &AK, &mut s, &mut n).is_ok());
-        assert!(matches!(process_command(&cmd(1, 1, 3), &CK, &AK, &mut s, &mut n), Err(CommandError::Replay(3))));
-        std::fs::remove_dir_all(&dir).ok();
     }
 }
